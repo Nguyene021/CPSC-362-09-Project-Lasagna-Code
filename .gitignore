@@ -1,6 +1,17 @@
+# Environment variables
 .env
+
+# Python virtual environments
+venv/
 .venv/
+
+# Python cache files
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Node.js dependencies
+node_modules/
+
+# Local testing images
 backend/test_photo.jpg
