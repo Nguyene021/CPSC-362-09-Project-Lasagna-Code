@@ -5,6 +5,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import check_database_connection
 from app.routes.tasks import router as tasks_router
+from app.routes.ai import router as ai_router
+from app.routes.completions import router as completion_router
+from app.routes.custom_tasks import router as custom_tasks_router
 
 
 @asynccontextmanager
@@ -31,7 +34,9 @@ app.add_middleware(
 )
 
 app.include_router(tasks_router)
-
+app.include_router(ai_router)
+app.include_router(completion_router)
+app.include_router(custom_tasks_router)
 
 @app.get("/")
 def home():

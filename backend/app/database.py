@@ -3,9 +3,10 @@ import os
 import certifi
 from dotenv import load_dotenv
 from pymongo import MongoClient
+from pathlib import Path
 
 # load environment variables from .env file
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 MONGO_URI = os.getenv("MONGO_URI")
 

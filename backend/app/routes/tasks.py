@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pymongo.errors import PyMongoError
 
 from app.database import users_col
@@ -52,12 +52,21 @@ def get_tasks(user_id: str):
         for task in task_dict.values()
     ]
 
+def require_internal_task_creation():
+    raise HTTPException(
+        status_code=503,
+        detail=(
+            "Direct task creation is disabled. "
+            "Custom tasks must use Gemini scoring."
+        )
+    )
 
 # POST: Create and save a new task
 @router.post(
     "/",
     response_model=TaskResponse,
-    status_code=status.HTTP_201_CREATED
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_internal_task_creation)]
 )
 def create_task(user_id: str, task: TaskCreate):
 

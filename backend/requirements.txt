@@ -7,3 +7,5 @@ pillow
 pydantic
 pytest
 httpx
+pymongo
+certifi
