@@ -5,10 +5,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from backend.app.routes import custom_tasks as custom_route
-from backend.app.routes import completions
-from backend.app.services.custom_tasks import create_custom_task
-from backend.gemini_service import TaskScoreResult
+from backend import task_api as custom_route
+from backend import task_api as completions
+from backend.task_api import create_custom_task_record as create_custom_task
+from backend.gemini_api import TaskScoreResult
 
 
 app = FastAPI()
@@ -90,7 +90,7 @@ def test_create_custom_task(monkeypatch, authorized):
 
     monkeypatch.setattr(
         custom_route,
-        "create_custom_task",
+        "create_custom_task_record",
         fake_create,
     )
 
@@ -131,7 +131,7 @@ def test_scoring_failure(monkeypatch, authorized):
 
     monkeypatch.setattr(
         custom_route,
-        "create_custom_task",
+        "create_custom_task_record",
         failing_create,
     )
 

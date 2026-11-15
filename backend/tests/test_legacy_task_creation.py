@@ -11,7 +11,7 @@ sys.path.insert(
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.routes.tasks import router
+from backend.task_api import router
 
 
 app = FastAPI()

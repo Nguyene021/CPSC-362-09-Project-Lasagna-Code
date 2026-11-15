@@ -1,6 +1,5 @@
-
 from pathlib import Path
-from gemini_service import verify_evidence
+from backend.gemini_api import verify_evidence
 
 # Locate our test image
 image_path = Path(__file__).parent / "test_photo.jpg"

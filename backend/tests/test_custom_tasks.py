@@ -3,11 +3,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.app.services.custom_tasks import (
+from backend.task_api import (
     CustomTaskInput,
-    create_custom_task,
+    create_custom_task_record as create_custom_task,
 )
-from backend.gemini_service import TaskScoreResult
+from backend.gemini_api import TaskScoreResult
 
 
 # Simulates the MongoDB UserData collection

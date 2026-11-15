@@ -4,9 +4,9 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from backend.app.database import db
-from backend.app.services.task_completion import complete_task
-from backend.gemini_service import EvidenceResult
+from backend.database import db
+from backend.task_api import complete_task
+from backend.gemini_api import EvidenceResult
 
 
 # Separate test collection - NOT the real UserData

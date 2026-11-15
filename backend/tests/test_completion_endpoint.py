@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from backend.app.routes import completions
+from backend import task_api as completions
 
 
 app = FastAPI()

@@ -103,4 +103,4 @@ Additional integration is required for:
 - Connecting the React frontend
 
 The main API endpoints are implemented in main.py.
-Gemini functionality is implemented in gemini_service.py.
+Gemini functionality is implemented in gemini_api.py.

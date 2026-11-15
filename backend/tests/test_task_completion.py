@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from backend.app.services.task_completion import complete_task
-from backend.gemini_service import EvidenceResult
+from backend.task_api import complete_task
+from backend.gemini_api import EvidenceResult
 
 
 def expiration_in(minutes):

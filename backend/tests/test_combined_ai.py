@@ -5,8 +5,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from backend.app.routes import ai
-from backend.gemini_service import EvidenceResult, TaskScoreResult
+from backend import gemini_api as ai
+from backend.gemini_api import EvidenceResult, TaskScoreResult
 
 
 # Create a test app using our new AI router

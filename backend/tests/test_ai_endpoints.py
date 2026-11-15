@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend import main
-from backend.gemini_service import EvidenceResult, TaskScoreResult
+from backend.gemini_api import EvidenceResult, TaskScoreResult
+from backend import gemini_api
 
 
 # Connect the testing tool to our FastAPI application
@@ -29,7 +30,7 @@ def test_score_custom_task(monkeypatch):
             reason="Moderate difficulty task."
         )
 
-    monkeypatch.setattr(main, "score_custom_task", fake_score)
+    monkeypatch.setattr(gemini_api, "score_custom_task", fake_score)
 
     response = client.post(
         "/api/ai/score-task",
@@ -68,7 +69,7 @@ def test_verify_success(monkeypatch):
             reason="Photo supports task completion."
         )
 
-    monkeypatch.setattr(main, "verify_evidence", fake_verify)
+    monkeypatch.setattr(gemini_api, "verify_evidence", fake_verify)
 
     response = client.post(
         "/api/ai/verify",
@@ -98,7 +99,7 @@ def test_verify_rejection(monkeypatch):
             reason="Image does not prove completion."
         )
 
-    monkeypatch.setattr(main, "verify_evidence", fake_verify)
+    monkeypatch.setattr(gemini_api, "verify_evidence", fake_verify)
 
     response = client.post(
         "/api/ai/verify",
@@ -166,7 +167,7 @@ def test_gemini_unavailable(monkeypatch):
     def fake_failure(*args):
         raise RuntimeError("Simulated Gemini outage")
 
-    monkeypatch.setattr(main, "score_custom_task", fake_failure)
+    monkeypatch.setattr(gemini_api, "score_custom_task", fake_failure)
 
     response = client.post(
         "/api/ai/score-task",
