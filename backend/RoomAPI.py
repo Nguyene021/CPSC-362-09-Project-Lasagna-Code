@@ -1,58 +1,102 @@
 from database import users_col
-
 class RoomAPI:
-    # def FetchRoomData(uuid):
-    #     user = users_col.find_one({"uuid": uuid})
-    #     if user:
-    #         return user.Inventory.placed_furniture
-    #     print("Error: Couldn't Find Room.")
-    #     return False
     
-    # def fetchFriendRoom(room_code):
-    #     user = users_col.find_one({"room_code": room_code})
-    #     if user:
-    #         return user.Inventory.placed_furniture
-    #     print("Error: Couldn't Find Friend Room.")
-    #     return False
-    
+    GRID_MIN = 1
+    GRID_MAX = 6
+
+    @staticmethod
     def validateNewLayout(uuid, editData):
-        # fetch live user data from mongodb
+        # 1. Fail-Fast Payload & Bounds Check
+        if not isinstance(editData, dict):
+            return {"success": False, "error": "Invalid payload: editData must be a dictionary."}
+
+        removed_data = editData.get("removed", {})
+        placed_data = editData.get("placed", {})
+
+        if not isinstance(removed_data, dict) or not isinstance(placed_data, dict):
+            return {"success": False, "error": "Invalid payload: 'placed' and 'removed' must be dictionaries."}
+
+        for action_name, section in (("removed", removed_data), ("placed", placed_data)):
+            for item_id, placements in section.items():
+                if not isinstance(item_id, str) or not isinstance(placements, list):
+                    return {"success": False, "error": f"Invalid format in '{action_name}' for item '{item_id}'."}
+
+                for pos in placements:
+                    if not isinstance(pos, dict) or "x" not in pos or "y" not in pos:
+                        return {"success": False, "error": f"Missing coordinates in '{action_name}' for '{item_id}'."}
+
+                    x, y = pos["x"], pos["y"]
+                    # Use `type(...) is int` so Python booleans (True/False) don't sneak through as 1/0
+                    if type(x) is not int or type(y) is not int:
+                        return {"success": False, "error": f"Coordinates must be integers for '{item_id}'."}
+
+                    if not (RoomAPI.GRID_MIN <= x <= RoomAPI.GRID_MAX and RoomAPI.GRID_MIN <= y <= RoomAPI.GRID_MAX):
+                        return {"success": False, "error": f"Coordinates ({x}, {y}) out of bounds."}
+                    
+        # 2. Fetch live user data from MongoDB
         user_data = users_col.find_one(
-        {"uuid": uuid}, 
-        {"inventory": 1, "_id": 0}
+            {"uuid": uuid},
+            {"inventory": 1, "_id": 0}
         )
 
         if not user_data or "inventory" not in user_data:
-            return {"success": False, "error": "User or inventory not found"}
+            return {"success": False, "error": "User or inventory not found."}
 
         inventory_data = user_data["inventory"]
         placed_furniture = inventory_data.get("placed_furniture", {})
         total_owned = inventory_data.get("total_owned", {})
 
-        available_inventory = total_owned.copy()
+        # 3. Apply Removals to the local board
+        for item_id, placements in removed_data.items():
+            if item_id not in placed_furniture:
+                return {"success": False, "error": f"Invalid removal: '{item_id}' is not on the board."}
 
-        # Deduct what is ALREADY on the board
+            for pos in placements:
+                target = {"x": pos["x"], "y": pos["y"]}
+                
+                # Blocks phantom removals AND duplicate removals in the same payload
+                if target not in placed_furniture[item_id]:
+                    return {"success": False, "error": f"Invalid removal: '{item_id}' not found at ({pos['x']}, {pos['y']})."}
+                
+                placed_furniture[item_id].remove(target)
+
+            # Clean up empty arrays so MongoDB stays tidy
+            if not placed_furniture[item_id]:
+                del placed_furniture[item_id]
+                
+        # 4. Build occupied_tiles set from the post-removal board
+        occupied_tiles = set()
+        for placements in placed_furniture.values():
+            for pos in placements:
+                occupied_tiles.add((pos["x"], pos["y"]))
+
+        # 5. Apply New Placements & Check Collisions
+        for item_id, placements in placed_data.items():
+            if item_id not in placed_furniture:
+                placed_furniture[item_id] = []
+
+            for pos in placements:
+                coord = (pos["x"], pos["y"])
+
+                if coord in occupied_tiles:
+                    return {"success": False, "error": f"Tile collision at ({pos['x']}, {pos['y']}) for '{item_id}'."}
+
+                occupied_tiles.add(coord)
+                placed_furniture[item_id].append({"x": pos["x"], "y": pos["y"]})
+
+        # 6. Final Inventory Check against total_owned
         for item_id, placements in placed_furniture.items():
-            available_inventory[item_id] = available_inventory.get(item_id, 0) - len(placements)
-        
-        # Add back the REMOVALS (refund the account)
-        for item in editData.get("removed", []):
-            item_id = item["item_id"]
-            available_inventory[item_id] = available_inventory.get(item_id, 0) + 1
-            
-            # Discrepancy check: Trying to remove an item they didn't have on the board
-            if available_inventory[item_id] > total_owned.get(item_id, 0):
-                return {"success": False, "error": f"Invalid removal: '{item_id}' exceeds total owned."}
-        
-        # Deduct the NEW PLACEMENTS
-        for item in editData.get("placed", []):
-            item_id = item["item_id"]
-            available_inventory[item_id] = available_inventory.get(item_id, 0) - 1
-            
-            # Negative check: Trying to place more than they own
-            if available_inventory[item_id] < 0:
-                return {"success": False, "error": f"Security violation: Not enough '{item_id}' in inventory."}
+            owned_count = total_owned.get(item_id, 0)
+            if len(placements) > owned_count:
+                return {
+                    "success": False,
+                    "error": f"Not enough '{item_id}' in inventory (placed {len(placements)}, owned {owned_count})."
+                }
 
-            
-        
-        
+        # 7. Save updated layout to MongoDB
+        users_col.update_one(
+            {"uuid": uuid},
+            {"$set": {"inventory.placed_furniture": placed_furniture}}
+        )
+
+        return {"success": True, "placed_furniture": placed_furniture}

@@ -8,16 +8,16 @@ from pathlib import Path
 # load environment variables from .env file
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
-MONGO_URI = os.getenv("MONGO_URI")
+MONGO_URL = os.getenv("MONGO_URL")
 
-if not MONGO_URI:
+if not MONGO_URL:
     raise RuntimeError(
-        "MONGO_URI is missing from the environment."
+        "MONGO_URL is missing from the environment."
     )
 
 # create mongo client
 client = MongoClient(
-    MONGO_URI,
+    MONGO_URL,
     tlsCAFile=certifi.where(),
     serverSelectionTimeoutMS=5000
 )
