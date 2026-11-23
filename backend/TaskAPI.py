@@ -8,7 +8,7 @@ from PIL import Image
 from database import users_col
 from GeminiAPI import GeminiAPI 
 
-MAX_IMAGE_SIZE = 5 * 1024 * 1024
+MAX_IMAGE_SIZE = 10 * 1024 * 1024
 ALLOWED_FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 
 class TaskAPI:
@@ -73,12 +73,12 @@ class TaskAPI:
             return {"success": False, "error": "Invalid task ID format"}
             
         if not image_bytes or len(image_bytes) > MAX_IMAGE_SIZE:
-            return {"success": False, "error": "Image must be between 1 byte and 5MB"}
+            return {"success": False, "error": "Image must be between 1 byte and 10MB"}
             
         try:
             with Image.open(BytesIO(image_bytes)) as img:
                 image_format = img.format
-                if img.width * img.height > 12_000_000:
+                if img.width * img.height > 25_000_000:
                     return {"success": False, "error": "Image dimensions too large"}
                 img.verify()
         except Exception:
@@ -114,7 +114,7 @@ class TaskAPI:
             return {
                 "success": False, 
                 "verified": False, 
-                "reason": verification.get("reason", "Evidence rejected or API failed")
+                "reason": verification.get("reason") or verification.get("error") or "Evidence rejected or API failed"
             }
 
         # 5. Atomic transaction: Verify time again in the DB, award currency, and delete task
