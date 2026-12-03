@@ -1,4 +1,25 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+
+function pickRandomPetTile(placedFurniture = {}) {
+  const occupied = new Set();
+  for (const coords of Object.values(placedFurniture)) {
+    for (const { x, y } of coords) {
+      occupied.add(`${x},${y}`);
+    }
+  }
+
+  const freeTiles = [];
+  for (let x = 1; x <= 6; x++) {
+    for (let y = 1; y <= 6; y++) {
+      if (!occupied.has(`${x},${y}`)) {
+        freeTiles.push({ x, y });
+      }
+    }
+  }
+
+  if (freeTiles.length === 0) return null;
+  return freeTiles[Math.floor(Math.random() * freeTiles.length)];
+}
 
 export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -6,11 +27,33 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
   const [selectedTile, setSelectedTile] = useState(null);
   const [roomError, setRoomError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [petTile, setPetTile] = useState(() =>
+    inventory ? pickRandomPetTile(inventory.placed_furniture) : null
+  );
+  const [petImgError, setPetImgError] = useState(false);
 
   const totalOwned = inventory?.total_owned || {};
   const originalPlaced = inventory?.placed_furniture || {};
   // Show local draft while editing, otherwise show saved MongoDB state
   const activePlaced = isEditing && draftPlaced ? draftPlaced : originalPlaced;
+
+  // Only handles initial data load (when inventory arrives) or if a tile gets occupied externally.
+  // Never re-rolls a valid petTile that was already placed on exiting Edit Mode.
+  const placedKey = JSON.stringify(originalPlaced);
+  useEffect(() => {
+    if (!inventory || isEditing) return;
+    const placed = JSON.parse(placedKey);
+
+    setPetTile((prev) => {
+      if (prev) {
+        const isOccupied = Object.values(placed).some((coords) =>
+          coords.some((c) => c.x === prev.x && c.y === prev.y)
+        );
+        if (!isOccupied) return prev;
+      }
+      return pickRandomPetTile(placed);
+    });
+  }, [inventory, isEditing, placedKey]);
 
   const getItemAt = (col, row) => {
     for (const [itemName, coords] of Object.entries(activePlaced)) {
@@ -52,9 +95,10 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
     setSelectedTile(null);
     setRoomError('');
 
-    // Entering edit mode: clone current layout into local draft
+    // Entering edit mode: remove the pet completely
     if (!isEditing) {
       setDraftPlaced(structuredClone(originalPlaced));
+      setPetTile(null);
       setIsEditing(true);
       return;
     }
@@ -66,6 +110,7 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
       Object.keys(editData.placed).length > 0;
 
     if (!hasChanges) {
+      setPetTile(pickRandomPetTile(originalPlaced));
       setIsEditing(false);
       setDraftPlaced(null);
       return;
@@ -81,7 +126,9 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
       const data = await res.json();
 
       if (data.success) {
+        const nextPlaced = data.placed_furniture || draftPlaced;
         await refreshUser();
+        setPetTile(pickRandomPetTile(nextPlaced));
         setIsEditing(false);
         setDraftPlaced(null);
       } else {
@@ -95,6 +142,7 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
   };
 
   const handleCancelEdit = () => {
+    setPetTile(pickRandomPetTile(originalPlaced));
     setIsEditing(false);
     setDraftPlaced(null);
     setSelectedTile(null);
@@ -102,6 +150,11 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
   };
 
   const handlePlaceItem = (itemName) => {
+    const owned = totalOwned[itemName] || 0;
+    const placedCount = (activePlaced[itemName] || []).length;
+    if (owned - placedCount <= 0) return;
+    if (getItemAt(selectedTile.col, selectedTile.row)) return;
+
     setDraftPlaced((prev) => {
       const next = structuredClone(prev);
       if (!next[itemName]) next[itemName] = [];
@@ -181,6 +234,12 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
               const col = (i % 6) + 1;
               const row = Math.floor(i / 6) + 1;
               const itemHere = getItemAt(col, row);
+              const isPetHere =
+                !isEditing &&
+                !itemHere &&
+                petTile &&
+                petTile.x === col &&
+                petTile.y === row;
 
               return (
                 <div
@@ -208,6 +267,28 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
                       </span>
                     </div>
                   )}
+
+                  {isPetHere && (
+                    <div
+                      data-testid="room-pet"
+                      className="w-full h-full flex items-center justify-center pointer-events-none"
+                    >
+                      {!petImgError ? (
+                        <img
+                          src="/sprites/pet.png"
+                          alt="Pet"
+                          onError={() => setPetImgError(true)}
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-amber-400/90 rounded-full border-2 border-tama-dark shadow-sm flex items-center justify-center">
+                          <span className="font-black text-tama-dark text-[10px]">
+                            Pet
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -221,20 +302,27 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
                   Tile ({selectedTile.col}, {selectedTile.row})
                 </h3>
 
-                {Object.entries(totalOwned).map(([itemName, count]) => {
-                  const placedCount = (activePlaced[itemName] || []).length;
-                  const remaining = count - placedCount;
-                  return (
-                    <button
-                      key={itemName}
-                      data-testid={`place-${itemName}`}
-                      onClick={() => handlePlaceItem(itemName)}
-                      className="bg-tama-dark text-tama-panel py-1.5 rounded-xl font-bold text-sm hover:scale-105 transition-transform capitalize"
-                    >
-                      Place {itemName} ({remaining} left)
-                    </button>
-                  );
-                })}
+                {!getItemAt(selectedTile.col, selectedTile.row) &&
+                  Object.entries(totalOwned).map(([itemName, count]) => {
+                    const placedCount = (activePlaced[itemName] || []).length;
+                    const remaining = count - placedCount;
+                    const disabled = remaining <= 0;
+                    return (
+                      <button
+                        key={itemName}
+                        data-testid={`place-${itemName}`}
+                        disabled={disabled}
+                        onClick={() => handlePlaceItem(itemName)}
+                        className={`py-1.5 rounded-xl font-bold text-sm transition-transform capitalize ${
+                          disabled
+                            ? 'bg-tama-dark/30 text-tama-panel/70 cursor-not-allowed'
+                            : 'bg-tama-dark text-tama-panel hover:scale-105'
+                        }`}
+                      >
+                        Place {itemName} ({remaining} left)
+                      </button>
+                    );
+                  })}
 
                 <div className="h-[2px] w-full bg-tama-dark/20 my-1"></div>
 

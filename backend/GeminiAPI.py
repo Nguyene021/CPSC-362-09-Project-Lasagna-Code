@@ -57,7 +57,9 @@ class GeminiAPI:
                     continue
                 raise
 
-        raise last_err
+        if last_err is not None:
+            raise last_err
+        raise RuntimeError("No Gemini models configured")
 
     @staticmethod
     def scoreCustomTask(task_name, task_description, time_limit_minutes):
@@ -79,6 +81,8 @@ class GeminiAPI:
                 ),
             )
 
+            if not response.text:
+                raise ValueError("Gemini returned an empty response")
             data = TaskScoreResult.model_validate_json(response.text)
             return {"success": True, "points": data.point_value, "reason": data.reason}
 
@@ -107,6 +111,8 @@ class GeminiAPI:
                 ),
             )
 
+            if not response.text:
+                raise ValueError("Gemini returned an empty response")
             data = EvidenceResult.model_validate_json(response.text)
             return {"success": True, "verified": data.verified, "reason": data.reason}
 

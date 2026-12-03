@@ -83,8 +83,8 @@ class TaskAPI:
                 img.verify()
         except Exception:
             return {"success": False, "error": "Invalid or corrupt image payload"}
-            
-        mime_type = ALLOWED_FORMATS.get(image_format)
+        
+        mime_type = ALLOWED_FORMATS.get(image_format or "")
         if not mime_type:
             return {"success": False, "error": "Only JPEG, PNG, and WEBP supported"}
 
