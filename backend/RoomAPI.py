@@ -1,4 +1,5 @@
 from database import users_col
+import re
 class RoomAPI:
     
     GRID_MIN = 1
@@ -100,3 +101,35 @@ class RoomAPI:
         )
 
         return {"success": True, "placed_furniture": placed_furniture}
+    
+    
+    # Visit a friend's room by room code
+    @staticmethod
+    def visitRoom(room_code: str):
+        normalized = room_code.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9-]{4,12}", normalized):
+            return {"success": False, "error": "Invalid room code format."}
+
+        friend = users_col.find_one(
+            {"room_code": normalized},
+            {
+                "_id": 0,
+                "username": 1,
+                "room_code": 1,
+                "inventory.placed_furniture": 1,
+                "pet": 1,
+            },
+        )
+
+        if not friend:
+            return {"success": False, "error": "Room not found."}
+
+        return {
+            "success": True,
+            "room": {
+                "username": friend.get("username", "Friend"),
+                "room_code": friend.get("room_code", normalized),
+                "placed_furniture": friend.get("inventory", {}).get("placed_furniture", {}),
+                "pet": friend.get("pet", {}),
+            },
+        }

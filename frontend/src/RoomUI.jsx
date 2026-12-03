@@ -21,7 +21,14 @@ function pickRandomPetTile(placedFurniture = {}) {
   return freeTiles[Math.floor(Math.random() * freeTiles.length)];
 }
 
-export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
+export default function RoomUI({
+  apiBase,
+  uuid,
+  username,
+  roomCode,
+  inventory,
+  refreshUser,
+}) {
   const [isEditing, setIsEditing] = useState(false);
   const [draftPlaced, setDraftPlaced] = useState(null);
   const [selectedTile, setSelectedTile] = useState(null);
@@ -32,14 +39,33 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
   );
   const [petImgError, setPetImgError] = useState(false);
 
+  // Visit Friend's Room state
+  const [visitingRoom, setVisitingRoom] = useState(null);
+  const [showVisitModal, setShowVisitModal] = useState(false);
+  const [visitCodeInput, setVisitCodeInput] = useState('');
+  const [visitError, setVisitError] = useState('');
+  const [visitLoading, setVisitLoading] = useState(false);
+
+  const isVisiting = Boolean(visitingRoom);
+  const displayedUsername = isVisiting
+    ? visitingRoom.username
+    : username || 'mikey';
+  const displayedRoomCode = isVisiting
+    ? visitingRoom.room_code
+    : roomCode || '------';
+
   const totalOwned = inventory?.total_owned || {};
   const originalPlaced = inventory?.placed_furniture || {};
-  // Show local draft while editing, otherwise show saved MongoDB state
-  const activePlaced = isEditing && draftPlaced ? draftPlaced : originalPlaced;
+  const viewedPlaced = isVisiting
+    ? visitingRoom.placed_furniture || {}
+    : originalPlaced;
 
-  // Only handles initial data load (when inventory arrives) or if a tile gets occupied externally.
-  // Never re-rolls a valid petTile that was already placed on exiting Edit Mode.
-  const placedKey = JSON.stringify(originalPlaced);
+  // Show local draft while editing own room, otherwise show viewed room state
+  const activePlaced =
+    !isVisiting && isEditing && draftPlaced ? draftPlaced : viewedPlaced;
+
+  // Safety net for initial data load or if a tile gets occupied externally
+  const placedKey = JSON.stringify(viewedPlaced);
   useEffect(() => {
     if (!inventory || isEditing) return;
     const placed = JSON.parse(placedKey);
@@ -92,6 +118,7 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
   };
 
   const handleToggleEdit = async () => {
+    if (isVisiting) return;
     setSelectedTile(null);
     setRoomError('');
 
@@ -179,48 +206,138 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
     setSelectedTile(null);
   };
 
+  const handleOpenVisitModal = () => {
+    setVisitCodeInput('');
+    setVisitError('');
+    setShowVisitModal(true);
+  };
+
+  const handleVisitSubmit = async (e) => {
+    e.preventDefault();
+    const code = visitCodeInput.trim().toUpperCase();
+    if (!code) {
+      setVisitError('Enter a room code.');
+      return;
+    }
+    if (roomCode && code === roomCode.trim().toUpperCase()) {
+      setVisitError("That's your own room code!");
+      return;
+    }
+
+    setVisitLoading(true);
+    setVisitError('');
+    try {
+      const res = await fetch(
+        `${apiBase}/room/visit/${encodeURIComponent(code)}`
+      );
+      const data = await res.json();
+
+      if (data.success && data.room) {
+        setPetTile(pickRandomPetTile(data.room.placed_furniture || {}));
+        setVisitingRoom(data.room);
+        setShowVisitModal(false);
+        setVisitCodeInput('');
+      } else {
+        setVisitError(data.error || 'Room not found.');
+      }
+    } catch (err) {
+      setVisitError('Network error finding room.');
+    } finally {
+      setVisitLoading(false);
+    }
+  };
+
+  const handleLeaveVisit = () => {
+    setPetTile(pickRandomPetTile(originalPlaced));
+    setVisitingRoom(null);
+    setRoomError('');
+  };
+
   return (
     <div className="flex flex-col h-full relative">
       {/* ROW 1: Title and Room Code */}
       <div className="flex justify-between items-end mb-3">
-        <h2 className="text-3xl font-black text-tama-dark">mikey's Room</h2>
+        <div className="flex items-center space-x-2">
+          <h2 className="text-3xl font-black text-tama-dark">
+            {displayedUsername}'s Room
+          </h2>
+          {isVisiting && (
+            <span className="bg-amber-300 border-2 border-tama-dark text-tama-dark text-xs font-black px-2 py-0.5 rounded-lg">
+              Visiting
+            </span>
+          )}
+        </div>
         <div className="bg-tama-base/80 border-2 border-tama-dark/30 px-3 py-1 rounded-xl shadow-sm">
-          <span className="font-bold text-tama-dark/70 text-sm mr-2">Room Code:</span>
-          <span className="font-black text-tama-dark tracking-wider">A7X9-B2</span>
+          <span className="font-bold text-tama-dark/70 text-sm mr-2">
+            Room Code:
+          </span>
+          <span className="font-black text-tama-dark tracking-wider">
+            {displayedRoomCode}
+          </span>
         </div>
       </div>
 
       {/* ROW 2: Action Buttons */}
       <div className="flex items-center space-x-3 mb-4">
-        <button
-          data-testid="room-edit-btn"
-          disabled={saving}
-          onClick={handleToggleEdit}
-          className={`px-5 py-2 rounded-xl font-bold transition-all shadow-sm flex items-center space-x-2 ${
-            isEditing
-              ? 'bg-tama-panel text-tama-dark border-2 border-tama-dark shadow-inner'
-              : 'bg-tama-dark text-tama-panel hover:scale-105'
-          }`}
-        >
-          <span>{saving ? 'Saving...' : isEditing ? 'Done Editing' : 'Edit'}</span>
-        </button>
-
-        {isEditing ? (
-          <button
-            data-testid="room-cancel-btn"
-            onClick={handleCancelEdit}
-            className="bg-tama-panel border-2 border-tama-dark/50 text-tama-dark px-4 py-2 rounded-xl font-bold hover:bg-tama-dark/10 transition-colors shadow-sm"
-          >
-            Cancel
-          </button>
+        {isVisiting ? (
+          <>
+            <button
+              data-testid="leave-visit-btn"
+              onClick={handleLeaveVisit}
+              className="bg-tama-dark text-tama-panel px-5 py-2 rounded-xl font-bold hover:scale-105 transition-all shadow-sm"
+            >
+              Back to My Room
+            </button>
+            <button
+              data-testid="room-visit-btn"
+              onClick={handleOpenVisitModal}
+              className="bg-tama-panel border-2 border-tama-dark text-tama-dark px-5 py-2 rounded-xl font-bold hover:bg-tama-dark/10 transition-colors shadow-sm"
+            >
+              Visit Another
+            </button>
+          </>
         ) : (
-          <button className="bg-tama-panel border-2 border-tama-dark text-tama-dark px-5 py-2 rounded-xl font-bold hover:bg-tama-dark/10 transition-colors shadow-sm flex items-center space-x-2">
-            <span>Visit</span>
-          </button>
+          <>
+            <button
+              data-testid="room-edit-btn"
+              disabled={saving}
+              onClick={handleToggleEdit}
+              className={`px-5 py-2 rounded-xl font-bold transition-all shadow-sm flex items-center space-x-2 ${
+                isEditing
+                  ? 'bg-tama-panel text-tama-dark border-2 border-tama-dark shadow-inner'
+                  : 'bg-tama-dark text-tama-panel hover:scale-105'
+              }`}
+            >
+              <span>
+                {saving ? 'Saving...' : isEditing ? 'Done Editing' : 'Edit'}
+              </span>
+            </button>
+
+            {isEditing ? (
+              <button
+                data-testid="room-cancel-btn"
+                onClick={handleCancelEdit}
+                className="bg-tama-panel border-2 border-tama-dark/50 text-tama-dark px-4 py-2 rounded-xl font-bold hover:bg-tama-dark/10 transition-colors shadow-sm"
+              >
+                Cancel
+              </button>
+            ) : (
+              <button
+                data-testid="room-visit-btn"
+                onClick={handleOpenVisitModal}
+                className="bg-tama-panel border-2 border-tama-dark text-tama-dark px-5 py-2 rounded-xl font-bold hover:bg-tama-dark/10 transition-colors shadow-sm flex items-center space-x-2"
+              >
+                <span>Visit</span>
+              </button>
+            )}
+          </>
         )}
 
         {roomError && (
-          <span data-testid="room-error" className="text-xs font-bold text-red-600">
+          <span
+            data-testid="room-error"
+            className="text-xs font-bold text-red-600"
+          >
             {roomError}
           </span>
         )}
@@ -246,13 +363,13 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
                   key={i}
                   data-testid={`tile-${col}-${row}`}
                   onClick={() => {
-                    if (isEditing) {
+                    if (isEditing && !isVisiting) {
                       setRoomError('');
                       setSelectedTile({ col, row });
                     }
                   }}
                   className={`w-full h-full relative p-1 flex items-center justify-center transition-colors ${
-                    isEditing
+                    isEditing && !isVisiting
                       ? 'cursor-pointer bg-[#c2c2c2] hover:bg-[#a3a3a3] border border-dashed border-tama-dark/40'
                       : 'bg-room-floor'
                   }`}
@@ -295,7 +412,7 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
           </div>
 
           {/* INVENTORY / PLACEMENT POPUP MODAL */}
-          {selectedTile && (
+          {selectedTile && !isVisiting && (
             <div className="absolute inset-0 bg-tama-dark/40 backdrop-blur-sm flex items-center justify-center z-50">
               <div className="bg-tama-panel border-4 border-tama-dark p-5 rounded-2xl shadow-xl w-52 flex flex-col space-y-2">
                 <h3 className="font-black text-tama-dark text-center mb-1">
@@ -343,6 +460,56 @@ export default function RoomUI({ apiBase, uuid, inventory, refreshUser }) {
                   Cancel
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* VISIT FRIEND'S ROOM MODAL */}
+          {showVisitModal && (
+            <div className="absolute inset-0 bg-tama-dark/40 backdrop-blur-sm flex items-center justify-center z-50">
+              <form
+                onSubmit={handleVisitSubmit}
+                className="bg-tama-panel border-4 border-tama-dark p-5 rounded-2xl shadow-xl w-64 flex flex-col space-y-3"
+              >
+                <h3 className="font-black text-tama-dark text-center text-lg">
+                  Visit a Friend
+                </h3>
+
+                <input
+                  type="text"
+                  data-testid="visit-code-input"
+                  value={visitCodeInput}
+                  onChange={(e) => setVisitCodeInput(e.target.value)}
+                  placeholder="Enter Room Code (e.g. DEMO01)"
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-xl border-2 border-tama-dark bg-white text-tama-dark font-bold text-sm uppercase tracking-wider focus:outline-none"
+                />
+
+                {visitError && (
+                  <span
+                    data-testid="visit-error"
+                    className="text-xs font-bold text-red-600 text-center"
+                  >
+                    {visitError}
+                  </span>
+                )}
+
+                <button
+                  type="submit"
+                  data-testid="visit-submit-btn"
+                  disabled={visitLoading}
+                  className="bg-tama-dark text-tama-panel py-2 rounded-xl font-bold text-sm hover:scale-105 transition-transform disabled:opacity-50"
+                >
+                  {visitLoading ? 'Searching...' : 'Visit Room'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowVisitModal(false)}
+                  className="text-tama-dark/70 font-bold text-sm hover:text-tama-dark underline"
+                >
+                  Cancel
+                </button>
+              </form>
             </div>
           )}
         </div>

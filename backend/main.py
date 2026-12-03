@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Dict, Any
 from datetime import datetime, timezone, timedelta
-
+from fastapi.responses import JSONResponse
 from database import users_col
 from TaskAPI import TaskAPI
 from RoomAPI import RoomAPI
@@ -78,6 +78,14 @@ async def complete_task(
 @app.post("/room/update")
 def update_room(req: UpdateRoomRequest):
     return RoomAPI.validateNewLayout(req.uuid, req.edit_data)
+
+@app.get("/room/visit/{room_code}")
+def visit_room(room_code: str):
+    result = RoomAPI.visitRoom(room_code)
+    if not result["success"]:
+        status = 404 if result["error"] == "Room not found." else 400
+        return JSONResponse(status_code=status, content=result)
+    return result
 
 
 @app.post("/test/reset")

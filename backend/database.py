@@ -25,6 +25,7 @@ client = MongoClient(
 # connect to the database and collections
 db = client["pawgress_db"]
 users_col = db["UserData"]
+users_col.create_index("room_code", unique=True, sparse=True)
 
 # test connection to db
 def check_database_connection():

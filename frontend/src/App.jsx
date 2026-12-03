@@ -8,6 +8,8 @@ const USER_UUID = 'e2e_test_user';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('tasks');
+  const [username, setUsername] = useState('mikey');
+  const [roomCode, setRoomCode] = useState('');
   const [coins, setCoins] = useState(0);
   const [tasks, setTasks] = useState({});
   const [inventory, setInventory] = useState({ total_owned: {}, placed_furniture: {} });
@@ -17,6 +19,8 @@ export default function App() {
       const res = await fetch(`${API_BASE}/user/${USER_UUID}`);
       const data = await res.json();
       if (data.success && data.user) {
+        setUsername(data.user.username ?? 'mikey');
+        setRoomCode(data.user.room_code ?? '');
         setCoins(data.user.currency ?? 0);
         setTasks(data.user.taskDict ?? {});
         setInventory(data.user.inventory ?? { total_owned: {}, placed_furniture: {} });
@@ -41,7 +45,8 @@ export default function App() {
           <div className="flex items-center space-x-4">
             <div className="flex items-center space-x-2 bg-paw-panel px-3 py-1 rounded-full border-2 border-paw-dark/30 shadow-sm">
               <User size={18} className="text-paw-dark" />
-              <span className="font-bold text-sm text-paw-dark">mikey</span>
+              <span className="font-bold text-sm text-paw-dark">{username}</span>
+              <span className="font-bold text-sm text-paw-dark">{roomCode}</span>
             </div>
             <div className="flex items-center space-x-2 bg-paw-panel px-3 py-1 rounded-full border-2 border-paw-dark/30 shadow-sm">
               <Coins size={18} className="text-paw-dark" />
@@ -107,6 +112,8 @@ export default function App() {
               <RoomUI
                 apiBase={API_BASE}
                 uuid={USER_UUID}
+                username={username}
+                roomCode={roomCode}
                 inventory={inventory}
                 refreshUser={fetchUser}
               />
