@@ -1,9 +1,17 @@
+import uuid
+
 from database import users_col
+from pymongo import ReturnDocument
+from pymongo.errors import PyMongoError
 import re
 class RoomAPI:
     
     GRID_MIN = 1
     GRID_MAX = 6
+
+    FOOD_COST = 70
+    FOOD_HUNGER_INCREASE = 10
+    MAX_HUNGER = 100
 
     @staticmethod
     def validateNewLayout(uuid, editData):
@@ -133,3 +141,114 @@ class RoomAPI:
                 "pet": friend.get("pet", {}),
             },
         }
+
+    # purchase food and feed user's pet
+    @staticmethod
+    def feedPet(amount_purchased: int, uui: str):
+
+        # 1. validate purchase amount
+        if type(amount_purchased) is not int or amount_purchased < 1:
+            return {
+                "success": False,
+                "error": "Amount purchased must be a positive integer."
+            }
+
+        # 2. validate the user uuid
+        if not isinstance(uuid, str) or not uuid.strip():
+            return {
+                "success": False,
+                "error": "Invalid user UUID."
+            }
+
+        # 3. calculate total cost and hunger increase
+        total_cost = amount_purchased * RoomAPI.FOOD_COST
+        hunger_increase = (
+            amount_purchased * RoomAPI.FOOD_HUNGER_INCREASE
+        )
+
+        # preven values from exceeding mongoDB's integer range
+        if total_cost > 2**63 - 1:
+            return {
+                "success": False,
+                "error": "Purchase amount is too large."
+            }
+
+        try:
+            # 4. check affordability and update user data
+            updated_user = users_col.find_one_and_update(
+                {
+                    "uuid": uuid,
+                    "currency": {"$gte": total_cost},
+                    "pet.currentHunger": {"$type": "number"}
+                },
+                [
+                    {
+                        "$set": {
+                            "currency": {
+                                "$subtract": [
+                                    "$currency",
+                                    total_cost
+                                ]
+                            },
+                            "pet.currentHunger": {
+                                "$min": [
+                                    RoomAPI.MAX_HUNGER,
+                                    {
+                                        "$add": [
+                                            "$pet.currentHunger",
+                                            hunger_increase
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ],
+                projection={
+                    "_id": 0,
+                    "currency": 1,
+                    "pet.currentHunger": 1
+                },
+                return_document=ReturnDocument.AFTER
+            )
+
+            # 5. handle unsuccessful purchases
+            if updated_user is None:
+                user_data = users_col.find_one(
+                    {"uuid": uuid},
+                    {
+                        "_id": 0,
+                        "currency": 1,
+                        "pet.currentHunger": 1
+                    }
+                )
+
+                if user_data is None:
+                    return {
+                        "success": False,
+                        "error": "User not found."
+                    }
+
+                if user_data.get("currency", 0) < total_cost:
+                    return {
+                        "success": False,
+                        "error": "Insufficient funds."
+                    }
+
+                return {
+                    "success": False,
+                    "error": "Insufficient funds."
+                }
+
+            # 6. return updated values to front end
+            return {
+                "success": True,
+                "currency": updated_user["currency"],
+                "currentHunger": updated_user["pet"]["currentHunger"]
+            }
+
+        except PyMongoError:
+            return {
+                "success": False,
+                "error": "Database error while feeding pet."
+            }
