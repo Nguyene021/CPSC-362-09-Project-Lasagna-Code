@@ -21,8 +21,8 @@ class StoreAPI:
 
     @staticmethod
     def buyFurniture(uuid: str, furniture_id: str, amount: int):
-        if not isinstance(amount, int) or amount < 1:
-            return {"success": False, "error": "Amount must be at least 1."}
+        if not isinstance(amount, int) or amount < 1 or amount > 99:
+            return {"success": False, "error": "Amount must be between 1 and 99."}
 
         if furniture_id not in StoreAPI.masterShopDict:
             return {"success": False, "error": "Furniture not found."}

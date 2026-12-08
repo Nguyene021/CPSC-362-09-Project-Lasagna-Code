@@ -1,5 +1,3 @@
-import uuid
-
 from database import users_col
 from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
@@ -144,7 +142,7 @@ class RoomAPI:
 
     # purchase food and feed user's pet
     @staticmethod
-    def feedPet(amount_purchased: int, uui: str):
+    def feedPet(amount_purchased: int, uuid: str):
 
         # 1. validate purchase amount
         if type(amount_purchased) is not int or amount_purchased < 1:

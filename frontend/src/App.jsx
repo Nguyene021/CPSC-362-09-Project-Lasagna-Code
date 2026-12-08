@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { User, Coins, CheckSquare, Home, Store } from 'lucide-react';
 import TaskUI from './TaskUI';
 import RoomUI from './RoomUI';
+import StoreUI from './StoreUI';
 
 const API_BASE = 'http://127.0.0.1:8000';
 const USER_UUID = 'e2e_test_user';
@@ -13,6 +14,7 @@ export default function App() {
   const [coins, setCoins] = useState(0);
   const [tasks, setTasks] = useState({});
   const [inventory, setInventory] = useState({ total_owned: {}, placed_furniture: {} });
+  const [pet, setPet] = useState({ currentHunger: 100 });
 
   const fetchUser = async () => {
     try {
@@ -24,6 +26,7 @@ export default function App() {
         setCoins(data.user.currency ?? 0);
         setTasks(data.user.taskDict ?? {});
         setInventory(data.user.inventory ?? { total_owned: {}, placed_furniture: {} });
+        setPet(data.user.pet ?? { currentHunger: 100 });
       }
     } catch (err) {
       console.error('Failed to load user:', err);
@@ -46,7 +49,6 @@ export default function App() {
             <div className="flex items-center space-x-2 bg-paw-panel px-3 py-1 rounded-full border-2 border-paw-dark/30 shadow-sm">
               <User size={18} className="text-paw-dark" />
               <span className="font-bold text-sm text-paw-dark">{username}</span>
-              <span className="font-bold text-sm text-paw-dark">{roomCode}</span>
             </div>
             <div className="flex items-center space-x-2 bg-paw-panel px-3 py-1 rounded-full border-2 border-paw-dark/30 shadow-sm">
               <Coins size={18} className="text-paw-dark" />
@@ -105,11 +107,14 @@ export default function App() {
                 tasks={tasks}
                 setTasks={setTasks}
                 setCoins={setCoins}
+                setPet={setPet}
               />
             )}
 
             {activeTab === 'pet_room' && (
               <RoomUI
+                pet={pet}
+                currency={coins}
                 apiBase={API_BASE}
                 uuid={USER_UUID}
                 username={username}
@@ -120,12 +125,14 @@ export default function App() {
             )}
 
             {activeTab === 'store' && (
-              <div className="flex flex-col h-full">
-                <h2 className="text-2xl font-black text-paw-dark mb-4">Shop</h2>
-                <div className="flex-1 bg-paw-base border-2 border-paw-dark rounded-2xl flex items-center justify-center shadow-inner">
-                  <span className="font-bold text-paw-dark/50 text-lg">Store items go here</span>
-                </div>
-              </div>
+              <StoreUI
+                apiBase={API_BASE}
+                uuid={USER_UUID}
+                coins={coins}
+                setCoins={setCoins}
+                inventory={inventory}
+                setInventory={setInventory}
+              />
             )}
           </div>
 

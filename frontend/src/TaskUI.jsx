@@ -1,12 +1,77 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
-export default function TaskUI({ apiBase, uuid, tasks, setTasks, setCoins }) {
+function getTodayDateString() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDueTime(raw) {
+  if (!raw) return '';
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/);
+  let dateObj;
+  if (match) {
+    const [, y, mo, d, h, mi] = match.map(Number);
+    dateObj = new Date(y, mo - 1, d, h, mi);
+  } else {
+    dateObj = new Date(raw);
+  }
+  if (Number.isNaN(dateObj.getTime())) return raw;
+  return dateObj.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+export default function TaskUI({
+  apiBase,
+  uuid,
+  tasks,
+  setTasks,
+  setCoins,
+  setPet,
+}) {
   const [showForm, setShowForm] = useState(false);
   const [taskName, setTaskName] = useState('');
   const [description, setDescription] = useState('');
-  const [timeLimit, setTimeLimit] = useState(60);
+  const [dueDate, setDueDate] = useState(getTodayDateString());
+  const [dueTime, setDueTime] = useState('11:59');
+  const [meridiem, setMeridiem] = useState('PM');
   const [statusMsg, setStatusMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [expiredNotice, setExpiredNotice] = useState(null);
+
+  // Run expired task check every time the user opens/switches back to the Tasks tab
+  useEffect(() => {
+    const syncExpired = async () => {
+      try {
+        const res = await fetch(`${apiBase}/tasks/check-expired/${uuid}`, {
+          method: 'POST',
+        });
+        const data = await res.json();
+        if (data.success) {
+          setTasks(data.taskDict ?? {});
+          if (typeof data.currentHunger === 'number' && setPet) {
+            setPet((prev) => ({ ...prev, currentHunger: data.currentHunger }));
+          }
+          if (data.expired_tasks && data.expired_tasks.length > 0) {
+            setExpiredNotice({
+              tasks: data.expired_tasks,
+              hungerLost: data.hunger_lost ?? 0,
+            });
+          }
+        }
+      } catch (err) {
+        console.error('Failed to check expired tasks:', err);
+      }
+    };
+
+    syncExpired();
+  }, [apiBase, uuid, setTasks, setPet]);
 
   const handleCreateTask = async (e) => {
     e.preventDefault();
@@ -21,7 +86,9 @@ export default function TaskUI({ apiBase, uuid, tasks, setTasks, setCoins }) {
           uuid,
           task_name: taskName,
           description,
-          time_limit: Number(timeLimit),
+          due_date: dueDate,
+          due_time: dueTime,
+          meridiem,
         }),
       });
       const data = await res.json();
@@ -30,7 +97,9 @@ export default function TaskUI({ apiBase, uuid, tasks, setTasks, setCoins }) {
         setTasks((prev) => ({ ...prev, [data.task.taskID]: data.task }));
         setTaskName('');
         setDescription('');
-        setTimeLimit(60);
+        setDueDate(getTodayDateString());
+        setDueTime('11:59');
+        setMeridiem('PM');
         setShowForm(false);
         setStatusMsg(`Created "${data.task.name}" (+${data.task.pointValue} Coins)`);
       } else {
@@ -83,8 +152,13 @@ export default function TaskUI({ apiBase, uuid, tasks, setTasks, setCoins }) {
   return (
     <div className="flex flex-col space-y-4">
       {/* Section Header & Add Button */}
-      <div className="flex justify-between items-center mb-2">
-        <h2 className="text-2xl font-black text-paw-dark">My Tasks</h2>
+      <div className="flex justify-between items-center mb-1">
+        <div>
+          <h2 className="text-2xl font-black text-paw-dark">My Tasks</h2>
+          <p className="text-xs font-bold text-paw-dark/60">
+            {taskEntries.length}/10 active tasks
+          </p>
+        </div>
         <button
           data-testid="add-task-btn"
           onClick={() => setShowForm(!showForm)}
@@ -128,16 +202,38 @@ export default function TaskUI({ apiBase, uuid, tasks, setTasks, setCoins }) {
             required
             className="px-3 py-2 rounded-xl border-2 border-paw-dark/40 bg-paw-panel text-paw-dark font-bold"
           />
-          <input
-            data-testid="input-task-time"
-            type="number"
-            min="1"
-            max="1440"
-            value={timeLimit}
-            onChange={(e) => setTimeLimit(e.target.value)}
-            required
-            className="px-3 py-2 rounded-xl border-2 border-paw-dark/40 bg-paw-panel text-paw-dark font-bold"
-          />
+
+          {/* Calendar Date + 12-Hour Time + AM/PM */}
+          <div className="flex items-center space-x-2">
+            <input
+              data-testid="input-task-date"
+              type="date"
+              min={getTodayDateString()}
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              required
+              className="flex-1 px-3 py-2 rounded-xl border-2 border-paw-dark/40 bg-paw-panel text-paw-dark font-bold text-sm"
+            />
+            <input
+              data-testid="input-task-time"
+              type="text"
+              placeholder="11:59"
+              value={dueTime}
+              onChange={(e) => setDueTime(e.target.value)}
+              required
+              className="w-20 px-3 py-2 rounded-xl border-2 border-paw-dark/40 bg-paw-panel text-paw-dark font-bold text-sm text-center"
+            />
+            <select
+              data-testid="input-task-meridiem"
+              value={meridiem}
+              onChange={(e) => setMeridiem(e.target.value)}
+              className="px-2.5 py-2 rounded-xl border-2 border-paw-dark/40 bg-paw-panel text-paw-dark font-bold text-sm"
+            >
+              <option value="AM">AM</option>
+              <option value="PM">PM</option>
+            </select>
+          </div>
+
           <button
             data-testid="submit-task-btn"
             type="submit"
@@ -157,17 +253,24 @@ export default function TaskUI({ apiBase, uuid, tasks, setTasks, setCoins }) {
           <div
             key={taskId}
             data-testid={`task-item-${taskId}`}
-            className="bg-paw-base p-5 rounded-2xl border-2 border-paw-dark shadow-sm flex justify-between items-center"
+            className="bg-paw-base p-4 rounded-2xl border-2 border-paw-dark shadow-sm flex justify-between items-center gap-3"
           >
-            <div>
-              <h3 className="font-bold text-lg text-paw-dark">{task.name}</h3>
+            <div className="min-w-0">
+              <div className="flex items-center space-x-2">
+                <h3 className="font-bold text-lg text-paw-dark truncate">{task.name}</h3>
+                {task.isDaily && (
+                  <span className="bg-amber-200 border border-paw-dark text-paw-dark text-[10px] font-black px-1.5 py-0.5 rounded-md shrink-0">
+                    Daily
+                  </span>
+                )}
+              </div>
               <p className="text-xs font-semibold text-paw-dark/70">{task.description}</p>
-              <p className="text-sm font-bold text-paw-dark/60 mt-1">
-                Reward: {task.pointValue} Coins
+              <p className="text-xs font-bold text-paw-dark/60 mt-1">
+                Reward: {task.pointValue} Coins • Due: {formatDueTime(task.expireTime)}
               </p>
             </div>
 
-            <label className="bg-paw-dark text-paw-panel px-3 py-2 rounded-xl text-xs font-bold cursor-pointer hover:scale-105 transition-transform">
+            <label className="bg-paw-dark text-paw-panel px-3 py-2 rounded-xl text-xs font-bold cursor-pointer hover:scale-105 transition-transform shrink-0">
               {loading ? '...' : 'Upload Proof'}
               <input
                 data-testid={`upload-proof-${taskId}`}
@@ -180,6 +283,55 @@ export default function TaskUI({ apiBase, uuid, tasks, setTasks, setCoins }) {
             </label>
           </div>
         ))
+      )}
+      {/* EXPIRED TASKS POPUP MODAL */}
+      {expiredNotice && (
+        <div
+          className="fixed inset-0 bg-paw-dark/40 backdrop-blur-sm flex items-center justify-center z-50"
+          onClick={() => setExpiredNotice(null)}
+        >
+          <div
+            data-testid="expired-tasks-modal"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-paw-panel border-4 border-paw-dark p-5 rounded-2xl shadow-xl w-80 flex flex-col space-y-3"
+          >
+            <div>
+              <h3 className="font-black text-paw-dark text-lg leading-tight">
+                {expiredNotice.tasks.length === 1
+                  ? 'Task Expired!'
+                  : `${expiredNotice.tasks.length} Tasks Expired!`}
+              </h3>
+              <p className="text-xs font-bold text-red-600 mt-0.5">
+                Pet hunger -{expiredNotice.hungerLost}
+              </p>
+            </div>
+
+            <div className="bg-paw-base/70 border-2 border-paw-dark/20 rounded-xl p-3 max-h-48 overflow-y-auto space-y-2">
+              {expiredNotice.tasks.map((task) => (
+                <div
+                  key={task.taskID}
+                  className="border-b border-paw-dark/15 last:border-b-0 pb-1.5 last:pb-0"
+                >
+                  <p className="font-bold text-sm text-paw-dark leading-snug">
+                    {task.name}
+                  </p>
+                  <p className="text-[11px] font-semibold text-paw-dark/60">
+                    Was due: {formatDueTime(task.expireTime)}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              data-testid="close-expired-modal-btn"
+              onClick={() => setExpiredNotice(null)}
+              className="w-full bg-paw-dark text-paw-panel py-2 rounded-xl font-bold text-sm hover:scale-[1.02] transition-transform"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

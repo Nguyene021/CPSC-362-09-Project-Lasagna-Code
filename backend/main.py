@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from database import users_col
 from TaskAPI import TaskAPI
 from RoomAPI import RoomAPI
+from StoreAPI import StoreAPI
 
 app = FastAPI()
 
@@ -40,6 +41,22 @@ class UpdateRoomRequest(BaseModel):
     uuid: str
     edit_data: Dict[str, Any]
 
+class BuyFurnitureRequest(BaseModel):
+    uuid: str
+    furniture_id: str
+    amount: int = 1
+
+class CreateTaskRequest(BaseModel):
+    uuid: str
+    task_name: str
+    description: str
+    due_date: str   # "YYYY-MM-DD"
+    due_time: str   # "HH:MM" (12-hour)
+    meridiem: str   # "AM" or "PM"
+
+class DeleteTaskRequest(BaseModel):
+    uuid: str
+    task_id: str
 
 # ==========================================
 # ROUTES
@@ -47,11 +64,14 @@ class UpdateRoomRequest(BaseModel):
 
 @app.get("/user/{uuid}")
 def get_user(uuid: str):
-    """Fetches initial tasks, points, and room inventory for the frontend."""
-    # Exclude MongoDB's _id field so FastAPI can JSON-serialize cleanly
-    user = users_col.find_one({"uuid": uuid}, {"_id": 0})
-    if not user:
+    """Syncs expired tasks + daily tasks on login/load, then returns the fresh user profile."""
+    if not users_col.find_one({"uuid": uuid}, {"_id": 1}):
         return {"success": False, "error": "User not found"}
+
+    TaskAPI.checkExpiredTasks(uuid)
+    TaskAPI.assignDailyTasks(uuid)
+
+    user = users_col.find_one({"uuid": uuid}, {"_id": 0})
     return {"success": True, "user": user}
 
 
@@ -61,8 +81,14 @@ def create_task(req: CreateTaskRequest):
         req.uuid,
         req.task_name,
         req.description,
-        req.time_limit
+        req.due_date,
+        req.due_time,
+        req.meridiem,
     )
+
+@app.post("/tasks/check-expired/{uuid}")
+def check_expired_tasks(uuid: str):
+    return TaskAPI.checkExpiredTasks(uuid)
 
 
 @app.post("/tasks/complete")
@@ -87,45 +113,79 @@ def visit_room(room_code: str):
         return JSONResponse(status_code=status, content=result)
     return result
 
+@app.get("/shop/items")
+def get_shop_items():
+    return StoreAPI.getShopList()
+
+
+@app.post("/shop/buy")
+def buy_furniture(req: BuyFurnitureRequest):
+    return StoreAPI.buyFurniture(req.uuid, req.furniture_id, req.amount)
+
+class FeedPetRequest(BaseModel):
+    uuid: str
+    amount: int = 1
+
+@app.post("/pet/feed")
+def feed_pet(req: FeedPetRequest):
+    return RoomAPI.feedPet(req.amount, req.uuid)
+
 
 @app.post("/test/reset")
 def reset_test_user():
-    """Resets the dedicated E2E test user to match TaskAPI & RoomAPI schemas."""
-    future_expire = (
-        datetime.now(timezone.utc) + timedelta(hours=24)
-    ).isoformat().replace("+00:00", "Z")
+    """Resets the dedicated E2E test user with full furniture, 99999 coins, and 5 tasks."""
+    future_expire = (datetime.now() + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
 
     seed_user = {
         "uuid": "e2e_test_user",
-        "currency": 0,
+        "username": "mikey",
+        "room_code": "TEST01",
+        "currency": 99999,
+        "pet": {"currentHunger": 60},
+        "last_daily_date": "",
         "taskDict": {
             "task_seed_1": {
-            "taskID": "task_seed_1",
-            "name": "Clean desk",
-            "description": "Clear clutter and wipe down desk surface",
-            "pointValue": 50,
-            "expireTime": future_expire
+                "taskID": "task_seed_1",
+                "name": "Clean desk",
+                "description": "Clear clutter and wipe down desk surface",
+                "pointValue": 50,
+                "expireTime": future_expire,
             },
             "task_seed_2": {
                 "taskID": "task_seed_2",
                 "name": "Wash dishes",
                 "description": "Wash and dry all dishes in the sink",
                 "pointValue": 40,
-                "expireTime": future_expire
-            }
+                "expireTime": future_expire,
+            },
+            "task_seed_3": {
+                "taskID": "task_seed_3",
+                "name": "Take out trash",
+                "description": "Empty bedroom and kitchen trash bins",
+                "pointValue": 30,
+                "expireTime": future_expire,
+            },
+            "task_seed_4": {
+                "taskID": "task_seed_4",
+                "name": "Read 20 pages",
+                "description": "Read 20 pages of a book or study notes",
+                "pointValue": 45,
+                "expireTime": future_expire,
+            },
+            "task_seed_5": {
+                "taskID": "task_seed_5",
+                "name": "Drink water",
+                "description": "Finish a full bottle of water",
+                "pointValue": 20,
+                "expireTime": future_expire,
+            },
         },
         "inventory": {
             "total_owned": {
-                "chair": 2,
-                "table": 2,
-                "lamp": 2,
-                "bed": 1
+                item_id: 2 for item_id in StoreAPI.masterShopDict.keys()
             },
-            "placed_furniture": {
-                "chair": [{"x": 1, "y": 1}, {"x": 2, "y": 2}],
-                "bed": [{"x": 3, "y": 3}]
-            }
-        }
+            "placed_furniture": {},
+        },
     }
     users_col.replace_one({"uuid": "e2e_test_user"}, seed_user, upsert=True)
     return {"success": True, "user": seed_user}
