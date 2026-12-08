@@ -34,6 +34,8 @@ export default function TaskUI({
   setTasks,
   setCoins,
   setPet,
+  expiredNotice,
+  setExpiredNotice,
 }) {
   const [showForm, setShowForm] = useState(false);
   const [taskName, setTaskName] = useState('');
@@ -43,7 +45,6 @@ export default function TaskUI({
   const [meridiem, setMeridiem] = useState('PM');
   const [statusMsg, setStatusMsg] = useState('');
   const [loading, setLoading] = useState(false);
-  const [expiredNotice, setExpiredNotice] = useState(null);
 
   // Run expired task check every time the user opens/switches back to the Tasks tab
   useEffect(() => {

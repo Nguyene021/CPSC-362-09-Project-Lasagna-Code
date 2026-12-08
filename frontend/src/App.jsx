@@ -1,41 +1,91 @@
-import { useState, useEffect } from 'react';
-import { User, Coins, CheckSquare, Home, Store } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { User, Coins, CheckSquare, Home, Store, LogOut } from 'lucide-react';
 import TaskUI from './TaskUI';
 import RoomUI from './RoomUI';
 import StoreUI from './StoreUI';
+import LoginUI from './LoginUI';
 
 const API_BASE = 'http://127.0.0.1:8000';
-const USER_UUID = 'e2e_test_user';
+const STORAGE_KEY = 'pawgress_uuid';
 
 export default function App() {
+  const [userUuid, setUserUuid] = useState(() => localStorage.getItem(STORAGE_KEY) || '');
+  const [hydrated, setHydrated] = useState(false);
+
   const [activeTab, setActiveTab] = useState('tasks');
-  const [username, setUsername] = useState('mikey');
+  const [username, setUsername] = useState('');
   const [roomCode, setRoomCode] = useState('');
   const [coins, setCoins] = useState(0);
   const [tasks, setTasks] = useState({});
   const [inventory, setInventory] = useState({ total_owned: {}, placed_furniture: {} });
   const [pet, setPet] = useState({ currentHunger: 100 });
+  const [expiredNotice, setExpiredNotice] = useState(null);
 
-  const fetchUser = async () => {
+  const applyUserPayload = useCallback((data) => {
+    const u = data.user;
+    setUsername(u.username ?? '');
+    setRoomCode(u.room_code ?? '');
+    setCoins(u.currency ?? 0);
+    setTasks(u.taskDict ?? {});
+    setInventory(u.inventory ?? { total_owned: {}, placed_furniture: {} });
+    setPet(u.pet ?? { currentHunger: 100 });
+
+    if (data.expired_tasks && data.expired_tasks.length > 0) {
+      setExpiredNotice({
+        tasks: data.expired_tasks,
+        hungerLost: data.hunger_lost ?? 0,
+      });
+    }
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem(STORAGE_KEY);
+    setUserUuid('');
+    setHydrated(false);
+    setActiveTab('tasks');
+    setUsername('');
+    setRoomCode('');
+    setCoins(0);
+    setTasks({});
+    setInventory({ total_owned: {}, placed_furniture: {} });
+    setPet({ currentHunger: 100 });
+    setExpiredNotice(null);
+  }, []);
+
+  const fetchUser = useCallback(async (targetUuid = userUuid) => {
+    if (!targetUuid) return;
     try {
-      const res = await fetch(`${API_BASE}/user/${USER_UUID}`);
+      const res = await fetch(`${API_BASE}/user/${targetUuid}`);
       const data = await res.json();
       if (data.success && data.user) {
-        setUsername(data.user.username ?? 'mikey');
-        setRoomCode(data.user.room_code ?? '');
-        setCoins(data.user.currency ?? 0);
-        setTasks(data.user.taskDict ?? {});
-        setInventory(data.user.inventory ?? { total_owned: {}, placed_furniture: {} });
-        setPet(data.user.pet ?? { currentHunger: 100 });
+        applyUserPayload(data);
+        setHydrated(true);
+      } else {
+        // Saved session no longer exists in DB
+        handleLogout();
       }
     } catch (err) {
       console.error('Failed to load user:', err);
     }
-  };
+  }, [userUuid, applyUserPayload, handleLogout]);
 
   useEffect(() => {
-    fetchUser();
-  }, []);
+    if (userUuid && !hydrated) {
+      fetchUser(userUuid);
+    }
+  }, [userUuid, hydrated, fetchUser]);
+
+  const handleAuthSuccess = (data) => {
+    localStorage.setItem(STORAGE_KEY, data.user.uuid);
+    applyUserPayload(data);
+    setHydrated(true);
+    setUserUuid(data.user.uuid);
+    setActiveTab('tasks');
+  };
+
+  if (!userUuid) {
+    return <LoginUI apiBase={API_BASE} onAuthSuccess={handleAuthSuccess} />;
+  }
 
   return (
     <div className="min-h-screen bg-paw-base flex items-center justify-center p-6">
@@ -45,7 +95,7 @@ export default function App() {
         <div className="h-16 border-b-2 border-paw-dark flex items-center justify-between px-6 bg-paw-base/50">
           <span className="font-black text-paw-dark text-xl tracking-wide">Pawgress</span>
 
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-3">
             <div className="flex items-center space-x-2 bg-paw-panel px-3 py-1 rounded-full border-2 border-paw-dark/30 shadow-sm">
               <User size={18} className="text-paw-dark" />
               <span className="font-bold text-sm text-paw-dark">{username}</span>
@@ -56,6 +106,16 @@ export default function App() {
                 {coins}
               </span>
             </div>
+            <button
+              type="button"
+              data-testid="logout-btn"
+              onClick={handleLogout}
+              title="Log out"
+              className="flex items-center space-x-1.5 bg-paw-panel px-3 py-1 rounded-full border-2 border-paw-dark/40 text-paw-dark hover:bg-paw-dark hover:text-paw-panel transition-colors shadow-sm"
+            >
+              <LogOut size={15} />
+              <span className="font-bold text-xs">Logout</span>
+            </button>
           </div>
         </div>
 
@@ -103,11 +163,13 @@ export default function App() {
             {activeTab === 'tasks' && (
               <TaskUI
                 apiBase={API_BASE}
-                uuid={USER_UUID}
+                uuid={userUuid}
                 tasks={tasks}
                 setTasks={setTasks}
                 setCoins={setCoins}
                 setPet={setPet}
+                expiredNotice={expiredNotice}
+                setExpiredNotice={setExpiredNotice}
               />
             )}
 
@@ -116,18 +178,18 @@ export default function App() {
                 pet={pet}
                 currency={coins}
                 apiBase={API_BASE}
-                uuid={USER_UUID}
+                uuid={userUuid}
                 username={username}
                 roomCode={roomCode}
                 inventory={inventory}
-                refreshUser={fetchUser}
+                refreshUser={() => fetchUser(userUuid)}
               />
             )}
 
             {activeTab === 'store' && (
               <StoreUI
                 apiBase={API_BASE}
-                uuid={USER_UUID}
+                uuid={userUuid}
                 coins={coins}
                 setCoins={setCoins}
                 inventory={inventory}

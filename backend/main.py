@@ -8,6 +8,7 @@ from database import users_col
 from TaskAPI import TaskAPI
 from RoomAPI import RoomAPI
 from StoreAPI import StoreAPI
+from AuthAPI import AuthAPI
 
 app = FastAPI()
 
@@ -58,21 +59,39 @@ class DeleteTaskRequest(BaseModel):
     uuid: str
     task_id: str
 
+class AuthRequest(BaseModel):
+    username: str
+    password: str
+
 # ==========================================
 # ROUTES
 # ==========================================
 
 @app.get("/user/{uuid}")
 def get_user(uuid: str):
-    """Syncs expired tasks + daily tasks on login/load, then returns the fresh user profile."""
+    """Syncs expired tasks + daily tasks on reload, then returns the fresh user profile."""
     if not users_col.find_one({"uuid": uuid}, {"_id": 1}):
         return {"success": False, "error": "User not found"}
 
-    TaskAPI.checkExpiredTasks(uuid)
+    expired_res = TaskAPI.checkExpiredTasks(uuid)
     TaskAPI.assignDailyTasks(uuid)
 
-    user = users_col.find_one({"uuid": uuid}, {"_id": 0})
-    return {"success": True, "user": user}
+    user = users_col.find_one({"uuid": uuid}, {"_id": 0, "password_hash": 0})
+    return {
+        "success": True,
+        "user": user,
+        "expired_tasks": expired_res.get("expired_tasks", []),
+        "hunger_lost": expired_res.get("hunger_lost", 0),
+    }
+
+@app.post("/auth/register")
+def register_user(req: AuthRequest):
+    return AuthAPI.register(req.username, req.password)
+
+
+@app.post("/auth/login")
+def login_user(req: AuthRequest):
+    return AuthAPI.login(req.username, req.password)
 
 
 @app.post("/tasks/create")
@@ -139,6 +158,8 @@ def reset_test_user():
     seed_user = {
         "uuid": "e2e_test_user",
         "username": "mikey",
+        "username_lower": "mikey",
+        "password_hash": AuthAPI.hash_password("password123"),
         "room_code": "TEST01",
         "currency": 99999,
         "pet": {"currentHunger": 60},
