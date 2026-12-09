@@ -31,13 +31,6 @@ app.add_middleware(
 # REQUEST SCHEMAS
 # ==========================================
 
-class CreateTaskRequest(BaseModel):
-    uuid: str
-    task_name: str
-    description: str
-    time_limit: int  # Adjust type if your TaskAPI expects a string/float
-
-
 class UpdateRoomRequest(BaseModel):
     uuid: str
     edit_data: Dict[str, Any]
@@ -54,10 +47,6 @@ class CreateTaskRequest(BaseModel):
     due_date: str   # "YYYY-MM-DD"
     due_time: str   # "HH:MM" (12-hour)
     meridiem: str   # "AM" or "PM"
-
-class DeleteTaskRequest(BaseModel):
-    uuid: str
-    task_id: str
 
 class AuthRequest(BaseModel):
     username: str

@@ -317,3 +317,191 @@ def test_user_not_found(mock_users_col):
     assert res["success"] is False
     assert "not found" in res["error"]
     mock_users_col.update_one.assert_not_called()
+
+
+# ==========================================
+# FUNCTION 2: RoomAPI.visitRoom
+# ==========================================
+
+@patch("RoomAPI.users_col")
+def test_visit_room_success_normalizes_code(mock_users_col):
+    """
+    Test ID: RM-13
+    Category: Functionality Testing (RoomAPI.visitRoom)
+    Tests: Visiting a friend's room with lowercase/padded room code ('  demo01  ').
+    Expected Outcome: Normalizes code to 'DEMO01', returns username, room_code, placed_furniture, and pet without private data.
+    """
+    mock_users_col.find_one.return_value = {
+        "username": "alex",
+        "room_code": "DEMO01",
+        "inventory": {
+            "placed_furniture": {"plant": [{"x": 1, "y": 1}], "bed": [{"x": 3, "y": 2}]}
+        },
+        "pet": {"currentHunger": 90},
+    }
+
+    res = RoomAPI.visitRoom("  demo01  ")
+
+    assert res["success"] is True
+    assert res["room"]["username"] == "alex"
+    assert res["room"]["room_code"] == "DEMO01"
+    assert res["room"]["placed_furniture"]["bed"] == [{"x": 3, "y": 2}]
+    assert res["room"]["pet"]["currentHunger"] == 90
+    assert "password_hash" not in res["room"]
+    assert "currency" not in res["room"]
+
+    query_arg = mock_users_col.find_one.call_args[0][0]
+    assert query_arg == {"room_code": "DEMO01"}
+
+
+@patch("RoomAPI.users_col")
+@pytest.mark.parametrize("bad_code", ["", "   ", "AB", "CODE_WAY_TOO_LONG_123", "BAD!@#"])
+def test_visit_room_invalid_code_format(mock_users_col, bad_code):
+    """
+    Test ID: RM-14
+    Category: Boundary Testing (RoomAPI.visitRoom)
+    Tests: Malformed room codes (blank, < 4 chars, > 12 chars, or containing illegal symbols).
+    Expected Outcome: Fails fast with 'Invalid room code format.' before querying MongoDB.
+    """
+    res = RoomAPI.visitRoom(bad_code)
+
+    assert res["success"] is False
+    assert "invalid room code format" in res["error"].lower()
+    mock_users_col.find_one.assert_not_called()
+
+
+@patch("RoomAPI.users_col")
+def test_visit_room_not_found(mock_users_col):
+    """
+    Test ID: RM-15
+    Category: Error Handling Testing (RoomAPI.visitRoom)
+    Tests: Validly formatted 6-character room code that matches no user in MongoDB.
+    Expected Outcome: Returns success=False with 'Room not found.'.
+    """
+    mock_users_col.find_one.return_value = None
+
+    res = RoomAPI.visitRoom("ZZZZ99")
+
+    assert res["success"] is False
+    assert res["error"] == "Room not found."
+
+
+# ==========================================
+# FUNCTION 3: RoomAPI.feedPet
+# ==========================================
+
+@patch("RoomAPI.users_col")
+def test_feed_pet_success(mock_users_col):
+    """
+    Test ID: RM-16
+    Category: Functionality Testing (RoomAPI.feedPet)
+    Tests: Feeding the pet with amount=2 (cost=140 coins, +20 hunger) when user has sufficient currency.
+    Expected Outcome: Atomically deducts 140 coins, increases hunger, and returns updated currency and currentHunger.
+    """
+    mock_users_col.find_one_and_update.return_value = {
+        "currency": 60,
+        "pet": {"currentHunger": 80},
+    }
+
+    res = RoomAPI.feedPet(2, "user_123")
+
+    assert res["success"] is True
+    assert res["currency"] == 60
+    assert res["currentHunger"] == 80
+
+    query_arg = mock_users_col.find_one_and_update.call_args[0][0]
+    assert query_arg["uuid"] == "user_123"
+    assert query_arg["currency"] == {"$gte": 2 * RoomAPI.FOOD_COST}
+
+
+@patch("RoomAPI.users_col")
+def test_feed_pet_caps_hunger_at_max(mock_users_col):
+    """
+    Test ID: RM-17
+    Category: Boundary Testing (RoomAPI.feedPet)
+    Tests: Feeding the pet when hunger is near or at MAX_HUNGER (100).
+    Expected Outcome: Pipeline enforces $min against MAX_HUNGER (100) and returns currentHunger capped at 100.
+    """
+    mock_users_col.find_one_and_update.return_value = {
+        "currency": 30,
+        "pet": {"currentHunger": 100},
+    }
+
+    res = RoomAPI.feedPet(1, "user_123")
+
+    assert res["success"] is True
+    assert res["currentHunger"] == RoomAPI.MAX_HUNGER
+    pipeline = mock_users_col.find_one_and_update.call_args[0][1]
+    assert pipeline[0]["$set"]["pet.currentHunger"]["$min"][0] == RoomAPI.MAX_HUNGER
+
+
+@patch("RoomAPI.users_col")
+@pytest.mark.parametrize("bad_amount", [0, -1, True, 1.5, "1"])
+def test_feed_pet_invalid_amount_fails_fast(mock_users_col, bad_amount):
+    """
+    Test ID: RM-18
+    Category: Boundary Testing (RoomAPI.feedPet)
+    Tests: Non-positive, boolean, float, and string food purchase amounts.
+    Expected Outcome: Fails fast with positive-integer validation error before touching MongoDB.
+    """
+    res = RoomAPI.feedPet(bad_amount, "user_123")
+
+    assert res["success"] is False
+    assert "positive integer" in res["error"].lower()
+    mock_users_col.find_one_and_update.assert_not_called()
+
+
+@patch("RoomAPI.users_col")
+def test_feed_pet_overflow_and_invalid_uuid(mock_users_col):
+    """
+    Test ID: RM-19
+    Category: Boundary Testing (RoomAPI.feedPet)
+    Tests: Exceeding MongoDB 64-bit integer cost range and passing blank/non-string UUIDs.
+    Expected Outcome: Both fail fast without querying MongoDB.
+    """
+    res_overflow = RoomAPI.feedPet(10**18, "user_123")
+    assert res_overflow["success"] is False
+    assert "too large" in res_overflow["error"].lower()
+
+    res_blank_uuid = RoomAPI.feedPet(1, "   ")
+    assert res_blank_uuid["success"] is False
+    assert "invalid user uuid" in res_blank_uuid["error"].lower()
+
+    mock_users_col.find_one_and_update.assert_not_called()
+
+
+@patch("RoomAPI.users_col")
+def test_feed_pet_user_not_found_and_insufficient_funds(mock_users_col):
+    """
+    Test ID: RM-20
+    Category: Error Handling Testing (RoomAPI.feedPet)
+    Tests: Feeding pet for a nonexistent user and for a user with currency < FOOD_COST (70).
+    Expected Outcome: Returns 'User not found.' and 'Insufficient funds.' respectively.
+    """
+    mock_users_col.find_one_and_update.return_value = None
+    mock_users_col.find_one.return_value = None
+    res_missing = RoomAPI.feedPet(1, "ghost_user")
+    assert res_missing["success"] is False
+    assert res_missing["error"] == "User not found."
+
+    mock_users_col.find_one.return_value = {"currency": 20, "pet": {"currentHunger": 50}}
+    res_poor = RoomAPI.feedPet(1, "user_123")
+    assert res_poor["success"] is False
+    assert res_poor["error"] == "Insufficient funds."
+
+
+@patch("RoomAPI.users_col")
+def test_feed_pet_database_error_handled(mock_users_col):
+    """
+    Test ID: RM-21
+    Category: Error Handling Testing (RoomAPI.feedPet)
+    Tests: Catching PyMongoError during atomic feedPet database transaction.
+    Expected Outcome: Gracefully returns success=False with database error message instead of raising.
+    """
+    from pymongo.errors import PyMongoError
+    mock_users_col.find_one_and_update.side_effect = PyMongoError("connection lost")
+
+    res = RoomAPI.feedPet(1, "user_123")
+
+    assert res["success"] is False
+    assert "database error" in res["error"].lower()

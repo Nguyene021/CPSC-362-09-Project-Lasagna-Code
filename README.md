@@ -95,7 +95,7 @@ cd CPSC-362-09-Project-Lasagna-Code
 Create a `.env` file in the backend directory with your credentials:
 
 ```
-MONGO_URI=your_mongodb_connection_string
+MONGO_URL=your_mongodb_connection_string
 GEMINI_API_KEY=your_google_gemini_api_key
 
 ```
@@ -134,10 +134,11 @@ Open the local URL printed by Vite (typically `http://localhost:5173`) in your b
 | `POST` | `/tasks/create` | Create a custom task (converts 12h AM/PM to military time, scores via Gemini) | 
 | `POST` | `/tasks/complete` | Upload image proof (`multipart/form-data`) for Gemini verification and coin payout | 
 | `POST` | `/tasks/check-expired/{uuid}` | Remove expired tasks, apply pet hunger penalty, return expired list | 
-| `POST` | `/store/buy` | Purchase furniture (clamped 1–99) with server-side balance check | 
+| `POST` | `/shop/items` | receives purchasable furniture dict to showcase in the shop | 
+| `POST` | `/shop/buy` | Purchase furniture (clamped 1–99) with server-side balance check | 
 | `POST` | `/room/update` | Validate and save 6×6 furniture layout | 
 | `GET` | `/room/visit/{room_code}` | Fetch read-only room layout by 6-character room code | 
-| `POST` | `/room/feed` | Spend coins to restore pet hunger (capped at 100) | 
+| `POST` | `/pet/feed` | Spend coins to restore pet hunger (capped at 100) | 
 
 ## Demo Walkthrough
 
@@ -167,8 +168,8 @@ Open the local URL printed by Vite (typically `http://localhost:5173`) in your b
 
 * **Matthew Rabbady** — Backend Developer
 
-* **Mikey Vu** — Frontend Developer
+* **Mikey Vu** — Frontend Developer / UI/UX Designer
 
-* **Eric Nguyen** — Documentation / Technical Writer
+* **Eric Nguyen** — Documentation / Technical Writer / Backend Developer
 
-* **Jai Sharma** — UI/UX Designer / Quality Assurance
+* **Jai Sharma** — Frontend Developer / Quality Assurance
